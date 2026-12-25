@@ -113,7 +113,9 @@ class OverlayService: Service() {
  try{wm.addView(noteBar,noteParams);updateNote()}catch(_:Exception){}
 
  thread { while(running) { try {
- val remote=JSONObject(readUrl("https://zkjgrspqdrcbxtkoidmd.supabase.co/functions/v1/waipu-family?action=read&code=tirFN_AMDCS07CSIdSpg"))
+ val tvCode=getSharedPreferences("family",MODE_PRIVATE).getString("tv_code","").orEmpty()
+ if(tvCode.isBlank()){Thread.sleep(10000);continue}
+ val remote=JSONObject(readUrl("https://zkjgrspqdrcbxtkoidmd.supabase.co/functions/v1/waipu-family?action=read&code="+java.net.URLEncoder.encode(tvCode,"UTF-8")))
  val msg=remote.optString("message","").trim().take(350)
  if(msg.isNotBlank() && msg!=familyNote){familyNote=msg;getSharedPreferences("family",MODE_PRIVATE).edit().putString("note",msg).apply();handler.post{if(running)updateNote()}}
  }catch(_:Exception){};try{Thread.sleep(10000)}catch(_:InterruptedException){} } }
@@ -154,18 +156,21 @@ class OverlayService: Service() {
  if(path.startsWith("/toggle?")) { val show=path.substringAfter("show=").substringBefore("&")=="1";overlayVisible=show;handler.post {if(running)panel.visibility=if(show)View.VISIBLE else View.GONE;if(::noteBar.isInitialized)noteBar.visibility=if(show)View.VISIBLE else View.GONE} }
  if(path.startsWith("/set?")){val raw=URLDecoder.decode(path.substringAfter("coins=","").substringBefore("&"),"UTF-8")
  val allowed=symbols.keys;val selected=raw.split(",").filter{it in allowed}.distinct().take(4);if(selected.isNotEmpty()){coins=selected;handler.post{refreshPrices()}}}
+ if(path.startsWith("/tvcode?")){val code=URLDecoder.decode(path.substringAfter("code=","").substringBefore("&"),"UTF-8").trim().take(100);if(code.isNotBlank())getSharedPreferences("family",MODE_PRIVATE).edit().putString("tv_code",code).apply()}
  if(path.startsWith("/note?")){val raw=path.substringAfter("text=","").substringBefore("&");val msg=URLDecoder.decode(raw,"UTF-8").trim().take(350);familyNote=msg.ifBlank{"Keine Familiennotizen"};getSharedPreferences("family",MODE_PRIVATE).edit().putString("note",familyNote).apply();handler.post{updateNote()}}
  val options=listOf("bitcoin" to "Bitcoin","ripple" to "XRP / Ripple","ethereum" to "Ethereum","solana" to "Solana","chainlink" to "Chainlink","dogecoin" to "Dogecoin","cardano" to "Cardano","litecoin" to "Litecoin","avalanche-2" to "Avalanche")
  val cards=options.joinToString("") { (id,name)->"<label class='coin'><input type='checkbox' value='$id' ${if(id in coins)"checked" else ""}> $name</label>"}
  val body="""<!doctype html><html lang="de"><meta name="viewport" content="width=device-width,initial-scale=1"><meta charset="utf-8"><title>Crypto Glass Fernbedienung</title>
  <style>body{font-family:system-ui;background:#0b1220;color:#fff;padding:20px;max-width:480px;margin:auto}h2{margin-bottom:6px}p{color:#b7c5d8}.coin{display:block;padding:14px;margin:8px 0;background:#1c2c42;border:1px solid #47617e;border-radius:15px}input{transform:scale(1.4);margin-right:12px}button{background:#87b9ff;border:0;border-radius:15px;padding:15px;width:100%;font-size:17px;font-weight:700;margin-top:14px}#msg{min-height:22px;color:#b9e6bd}</style>
  <h2>Crypto Glass TV</h2><p>Wähle bis zu vier Coins. Die Auswahl erscheint direkt auf deinem Fernseher.</p>$cards
+ <h2>TV-Zugang einrichten</h2><p>Einmalig den TV-Code eingeben, damit die Cloud-Nachrichten erscheinen.</p><input id="tvCode" type="password" placeholder="TV-Code" style="box-sizing:border-box;width:100%;padding:12px;border-radius:12px;font:inherit"><button onclick="setTvCode()">TV-Code speichern</button>
  <h2>Familiennotizen</h2><p>Auf Android oder iPhone im selben WLAN bearbeiten. Die Nachricht läuft unten am Fernseher durch.</p>
  <textarea id="familyNote" maxlength="350" rows="3" style="box-sizing:border-box;width:100%;padding:12px;border-radius:12px;font:inherit" placeholder="Wichtige Nachricht für die Familie"></textarea>
  <button onclick="saveNote()">Familiennotiz anzeigen</button>
  <button onclick="save()">Auf Fernseher anzeigen</button><button onclick="toggle(true)">Leiste einschalten</button><button onclick="toggle(false)">Leiste ausblenden</button><p id="msg"></p>
  <p>Gold 585, Uhrzeit und Waldbronner Wetter bleiben eingeblendet.</p>
  <script>
+ async function setTvCode(){const code=document.getElementById('tvCode').value.trim();if(!code)return;await fetch('/tvcode?code='+encodeURIComponent(code));document.getElementById('msg').textContent='TV-Code gespeichert.'}
  const boxes=[...document.querySelectorAll('input[type=checkbox]')];
  boxes.forEach(b=>b.addEventListener('change',()=>{if(boxes.filter(x=>x.checked).length>4){b.checked=false;document.getElementById('msg').textContent='Maximal vier Coins möglich.'}}));
  async function saveNote(){const v=document.getElementById('familyNote').value.trim();if(!v)return;try{await fetch('/note?text='+encodeURIComponent(v));document.getElementById('msg').textContent='Familiennotiz gespeichert.'}catch(e){document.getElementById('msg').textContent='Verbindung fehlgeschlagen.'}}
