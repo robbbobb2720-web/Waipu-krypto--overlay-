@@ -18,7 +18,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 
 class OverlayService: Service() {
- companion object { const val ACTION_TICKER_VISIBILITY="de.crypto.overlay.TICKER_VISIBILITY" }
+ companion object { const val ACTION_TICKER_VISIBILITY="de.crypto.overlay.TICKER_VISIBILITY"; const val ACTION_NOTE_REFRESH="de.crypto.overlay.NOTE_REFRESH" }
  private var tickerReceiver:android.content.BroadcastReceiver?=null
  private fun updateTickerVisibility(){if(::noteBar.isInitialized)noteBar.visibility=if(overlayVisible && getSharedPreferences("family",MODE_PRIVATE).getBoolean("ticker_enabled",true))View.VISIBLE else View.GONE}
  private val handler=Handler(Looper.getMainLooper())
@@ -114,9 +114,9 @@ class OverlayService: Service() {
  noteBar=text("",12f).apply{setTextColor(Color.WHITE);gravity=Gravity.CENTER_VERTICAL;setBackgroundColor(0xB5112238.toInt())}
  noteParams=WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT,(25*resources.displayMetrics.density).toInt(),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,PixelFormat.TRANSLUCENT).apply{gravity=Gravity.BOTTOM or Gravity.LEFT;x=0;y=0}
  try{wm.addView(noteBar,noteParams);updateNote();updateTickerVisibility()}catch(_:Exception){}
- tickerReceiver=object:android.content.BroadcastReceiver(){override fun onReceive(context:android.content.Context,intent:android.content.Intent){updateTickerVisibility()}}
- if(Build.VERSION.SDK_INT>=33)registerReceiver(tickerReceiver,android.content.IntentFilter(ACTION_TICKER_VISIBILITY),android.content.Context.RECEIVER_NOT_EXPORTED)
- else registerReceiver(tickerReceiver,android.content.IntentFilter(ACTION_TICKER_VISIBILITY))
+ tickerReceiver=object:android.content.BroadcastReceiver(){override fun onReceive(context:android.content.Context,intent:android.content.Intent){if(intent.action==ACTION_NOTE_REFRESH){familyNote=getSharedPreferences("family",MODE_PRIVATE).getString("note","").orEmpty();updateNote()}else updateTickerVisibility()}}
+ if(Build.VERSION.SDK_INT>=33)registerReceiver(tickerReceiver,android.content.IntentFilter().apply{addAction(ACTION_TICKER_VISIBILITY);addAction(ACTION_NOTE_REFRESH)},android.content.Context.RECEIVER_NOT_EXPORTED)
+ else registerReceiver(tickerReceiver,android.content.IntentFilter().apply{addAction(ACTION_TICKER_VISIBILITY);addAction(ACTION_NOTE_REFRESH)})
 
  thread { while(running) { try {
  val tvCode=getSharedPreferences("family",MODE_PRIVATE).getString("tv_code","").orEmpty()
