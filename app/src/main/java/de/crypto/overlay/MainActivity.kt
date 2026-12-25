@@ -59,6 +59,38 @@ class MainActivity: Activity() {
     dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
    }
   })
+  val syncStatus=TextView(this).apply { text="Cloud-Verbindung noch nicht getestet"; textSize=15f; setPadding(0,12,0,12) }
+  l.addView(Button(this).apply {
+   text="Familiennotiz jetzt synchronisieren"
+   setOnClickListener {
+    val code=prefs.getString("tv_code","").orEmpty().trim()
+    if(code.isBlank()){syncStatus.text="TV-Code fehlt. Bitte zuerst eingeben.";return@setOnClickListener}
+    syncStatus.text="Verbindung wird geprüft ..."
+    Thread {
+     val result=try {
+      val url=java.net.URL("https://zkjgrspqdrcbxtkoidmd.supabase.co/functions/v1/waipu-family?action=read&code="+java.net.URLEncoder.encode(code,"UTF-8"))
+      val conn=url.openConnection() as java.net.HttpURLConnection
+      conn.connectTimeout=10000;conn.readTimeout=10000
+      try {
+       val status=conn.responseCode
+       if(status!=200) "Cloud-Fehler HTTP $status. TV-Code prüfen."
+       else {
+        val json=org.json.JSONObject(conn.inputStream.bufferedReader().use{it.readText()})
+        val msg=json.optString("message","").trim().take(350)
+        if(msg.isBlank()) "Cloud verbunden, aber keine Nachricht gespeichert."
+        else {
+         prefs.edit().putString("note",msg).apply()
+         sendBroadcast(Intent(OverlayService.ACTION_NOTE_REFRESH).setPackage(packageName))
+         "Verbunden! Nachricht geladen: $msg"
+        }
+       }
+      }finally{conn.disconnect()}
+     }catch(e:Exception){"Verbindungsfehler: "+(e.localizedMessage?:e.javaClass.simpleName)}
+     runOnUiThread { syncStatus.text=result }
+    }.start()
+   }
+  })
+  l.addView(syncStatus)
   val tickerSwitch=Switch(this).apply {
    text="Familiennotizen unten anzeigen"
    textSize=17f
