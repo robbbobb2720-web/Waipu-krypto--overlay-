@@ -122,8 +122,8 @@ class OverlayService: Service() {
  val tvCode=getSharedPreferences("family",MODE_PRIVATE).getString("tv_code","").orEmpty()
  if(tvCode.isBlank()){Thread.sleep(10000);continue}
  val remote=JSONObject(readUrl("https://zkjgrspqdrcbxtkoidmd.supabase.co/functions/v1/waipu-family?action=read&code="+java.net.URLEncoder.encode(tvCode,"UTF-8")))
- val msg=remote.optString("message","").trim().take(350)
- if(msg.isNotBlank() && msg!=familyNote){familyNote=msg;getSharedPreferences("family",MODE_PRIVATE).edit().putString("note",msg).apply();handler.post{if(running)updateNote()}}
+ val msg=remote.optString("message","").trim().take(12000)
+ if(msg!=familyNote){familyNote=msg;getSharedPreferences("family",MODE_PRIVATE).edit().putString("note",msg).apply();handler.post{if(running)updateNote()}}
  }catch(_:Exception){};try{Thread.sleep(10000)}catch(_:InterruptedException){} } }
  handler.post(clockTick)
  connectLive()
