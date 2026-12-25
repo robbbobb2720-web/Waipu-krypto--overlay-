@@ -27,6 +27,7 @@ class OverlayService: Service() {
  @Volatile private var running=true
  @Volatile private var coins=listOf("bitcoin","ripple","ethereum")
  private var server:ServerSocket?=null
+ @Volatile private var overlayVisible=true
  private val wsClient=OkHttpClient()
  private var ws:WebSocket?=null
  private val latest=java.util.concurrent.ConcurrentHashMap<String,Double>()
@@ -109,6 +110,7 @@ class OverlayService: Service() {
  socket.soTimeout=5000;val reader=socket.getInputStream().bufferedReader();val first=reader.readLine()?:return
  while(true){val line=reader.readLine()?:return;if(line.isEmpty())break}
  val path=first.split(" ").getOrNull(1)?:"/"
+ if(path.startsWith("/toggle?")) { val show=path.substringAfter("show=").substringBefore("&")=="1";overlayVisible=show;handler.post {if(running)panel.visibility=if(show)View.VISIBLE else View.GONE} }
  if(path.startsWith("/set?")){val raw=URLDecoder.decode(path.substringAfter("coins=","").substringBefore("&"),"UTF-8")
  val allowed=symbols.keys;val selected=raw.split(",").filter{it in allowed}.distinct().take(4);if(selected.isNotEmpty()){coins=selected;handler.post{refreshPrices()}}}
  val options=listOf("bitcoin" to "Bitcoin","ripple" to "XRP / Ripple","ethereum" to "Ethereum","solana" to "Solana","chainlink" to "Chainlink","dogecoin" to "Dogecoin","cardano" to "Cardano","litecoin" to "Litecoin","avalanche-2" to "Avalanche")
@@ -116,11 +118,12 @@ class OverlayService: Service() {
  val body="""<!doctype html><html lang="de"><meta name="viewport" content="width=device-width,initial-scale=1"><meta charset="utf-8"><title>Crypto Glass Fernbedienung</title>
  <style>body{font-family:system-ui;background:#0b1220;color:#fff;padding:20px;max-width:480px;margin:auto}h2{margin-bottom:6px}p{color:#b7c5d8}.coin{display:block;padding:14px;margin:8px 0;background:#1c2c42;border:1px solid #47617e;border-radius:15px}input{transform:scale(1.4);margin-right:12px}button{background:#87b9ff;border:0;border-radius:15px;padding:15px;width:100%;font-size:17px;font-weight:700;margin-top:14px}#msg{min-height:22px;color:#b9e6bd}</style>
  <h2>Crypto Glass TV</h2><p>Wähle bis zu vier Coins. Die Auswahl erscheint direkt auf deinem Fernseher.</p>$cards
- <button onclick="save()">Auf Fernseher anzeigen</button><p id="msg"></p>
+ <button onclick="save()">Auf Fernseher anzeigen</button><button onclick="toggle(true)">Leiste einschalten</button><button onclick="toggle(false)">Leiste ausblenden</button><p id="msg"></p>
  <p>Gold 585, Uhrzeit und Waldbronner Wetter bleiben eingeblendet.</p>
  <script>
  const boxes=[...document.querySelectorAll('input[type=checkbox]')];
  boxes.forEach(b=>b.addEventListener('change',()=>{if(boxes.filter(x=>x.checked).length>4){b.checked=false;document.getElementById('msg').textContent='Maximal vier Coins möglich.'}}));
+ async function toggle(show){try{await fetch("/toggle?show="+(show?1:0));document.getElementById("msg").textContent=show?"Leiste eingeschaltet.":"Leiste ausgeblendet."}catch(e){document.getElementById("msg").textContent="Verbindung fehlgeschlagen."}}
  async function save(){let ids=boxes.filter(x=>x.checked).map(x=>x.value);if(!ids.length){document.getElementById('msg').textContent='Bitte mindestens einen Coin wählen.';return}
  try{await fetch('/set?coins='+encodeURIComponent(ids.join(',')));document.getElementById('msg').textContent='Auswahl an den Fernseher gesendet.'}catch(e){document.getElementById('msg').textContent='Verbindung zum Fernseher fehlgeschlagen.'}}
  </script></html>"""
