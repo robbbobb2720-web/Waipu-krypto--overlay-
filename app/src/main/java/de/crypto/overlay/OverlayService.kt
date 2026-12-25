@@ -22,6 +22,12 @@ class OverlayService: Service() {
  private lateinit var wm:WindowManager
  private lateinit var panel:LinearLayout
  private lateinit var clock:TextView
+ private lateinit var noteBar:TextView
+ private lateinit var noteParams:WindowManager.LayoutParams
+ @Volatile private var familyNote="Familiennotizen hier eintragen"
+ private fun updateNote(){if(!::noteBar.isInitialized)return;noteBar.text="   ✦  "+familyNote+"     ✦  ";noteBar.post{noteBar.translationX=resources.displayMetrics.widthPixels.toFloat();noteBar.animate().cancel();scrollNote()}}
+ private fun scrollNote(){if(!running||!::noteBar.isInitialized)return;val screen=resources.displayMetrics.widthPixels.toFloat();val distance=screen+noteBar.paint.measureText(noteBar.text.toString());noteBar.animate().translationX(-distance).setDuration(((distance/65f)*1000).toLong().coerceAtLeast(6000)).setInterpolator(android.view.animation.LinearInterpolator()).withEndAction{if(running){noteBar.translationX=screen;scrollNote()}}.start()}
+
  private lateinit var weather:TextView
  private lateinit var prices:LinearLayout
  private var barWidth=0
@@ -91,6 +97,7 @@ class OverlayService: Service() {
  val notification=Notification.Builder(this,if(Build.VERSION.SDK_INT>=26)"crypto_overlay" else "").setContentTitle("Crypto TV Overlay").setContentText("Krypto-Leiste läuft").setSmallIcon(android.R.drawable.ic_menu_info_details).setContentIntent(pending).build()
  startForeground(1001,notification)
  loadLogos()
+ familyNote=getSharedPreferences("family",MODE_PRIVATE).getString("note","Familiennotizen hier eintragen") ?: ""
  wm=getSystemService(WINDOW_SERVICE) as WindowManager
  panel=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(8,2,8,2);background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xBB0D1C30.toInt(),0x9907101C.toInt())).apply {cornerRadius=18f;setStroke(1,0x88FFFFFF.toInt())}}
  prices=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
@@ -101,6 +108,10 @@ class OverlayService: Service() {
  panel.addView(prices,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,5f));panel.addView(gold,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,1.7f));panel.addView(status,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,1.2f));panel.addView(clock,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,0.8f));panel.addView(weather,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,1.5f))
  val p=WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT,(32*resources.displayMetrics.density).toInt(),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,PixelFormat.TRANSLUCENT).apply {gravity=Gravity.TOP or Gravity.LEFT;x=0;y=0}
  try {wm.addView(panel,p)} catch(e:Exception){stopSelf();return}
+ noteBar=text("",15f).apply{setTextColor(Color.WHITE);gravity=Gravity.CENTER_VERTICAL;setBackgroundColor(0xB5112238.toInt())}
+ noteParams=WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT,(38*resources.displayMetrics.density).toInt(),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,PixelFormat.TRANSLUCENT).apply{gravity=Gravity.BOTTOM or Gravity.LEFT;x=0;y=0}
+ try{wm.addView(noteBar,noteParams);updateNote()}catch(_:Exception){}
+
  handler.post(clockTick)
  connectLive()
  handler.post(object:Runnable {override fun run(){if(running){refreshPrices();if(lastHeartbeat>0L && System.currentTimeMillis()-lastHeartbeat>20000L){lastHeartbeat=0L;try{ws?.cancel()}catch(_:Exception){};connectLive()};handler.postDelayed(this,1000)}}})
@@ -135,19 +146,24 @@ class OverlayService: Service() {
  socket.soTimeout=5000;val reader=socket.getInputStream().bufferedReader();val first=reader.readLine()?:return
  while(true){val line=reader.readLine()?:return;if(line.isEmpty())break}
  val path=first.split(" ").getOrNull(1)?:"/"
- if(path.startsWith("/toggle?")) { val show=path.substringAfter("show=").substringBefore("&")=="1";overlayVisible=show;handler.post {if(running)panel.visibility=if(show)View.VISIBLE else View.GONE} }
+ if(path.startsWith("/toggle?")) { val show=path.substringAfter("show=").substringBefore("&")=="1";overlayVisible=show;handler.post {if(running)panel.visibility=if(show)View.VISIBLE else View.GONE;if(::noteBar.isInitialized)noteBar.visibility=if(show)View.VISIBLE else View.GONE} }
  if(path.startsWith("/set?")){val raw=URLDecoder.decode(path.substringAfter("coins=","").substringBefore("&"),"UTF-8")
  val allowed=symbols.keys;val selected=raw.split(",").filter{it in allowed}.distinct().take(4);if(selected.isNotEmpty()){coins=selected;handler.post{refreshPrices()}}}
+ if(path.startsWith("/note?")){val raw=path.substringAfter("text=","").substringBefore("&");val msg=URLDecoder.decode(raw,"UTF-8").trim().take(350);familyNote=msg.ifBlank{"Keine Familiennotizen"};getSharedPreferences("family",MODE_PRIVATE).edit().putString("note",familyNote).apply();handler.post{updateNote()}}
  val options=listOf("bitcoin" to "Bitcoin","ripple" to "XRP / Ripple","ethereum" to "Ethereum","solana" to "Solana","chainlink" to "Chainlink","dogecoin" to "Dogecoin","cardano" to "Cardano","litecoin" to "Litecoin","avalanche-2" to "Avalanche")
  val cards=options.joinToString("") { (id,name)->"<label class='coin'><input type='checkbox' value='$id' ${if(id in coins)"checked" else ""}> $name</label>"}
  val body="""<!doctype html><html lang="de"><meta name="viewport" content="width=device-width,initial-scale=1"><meta charset="utf-8"><title>Crypto Glass Fernbedienung</title>
  <style>body{font-family:system-ui;background:#0b1220;color:#fff;padding:20px;max-width:480px;margin:auto}h2{margin-bottom:6px}p{color:#b7c5d8}.coin{display:block;padding:14px;margin:8px 0;background:#1c2c42;border:1px solid #47617e;border-radius:15px}input{transform:scale(1.4);margin-right:12px}button{background:#87b9ff;border:0;border-radius:15px;padding:15px;width:100%;font-size:17px;font-weight:700;margin-top:14px}#msg{min-height:22px;color:#b9e6bd}</style>
  <h2>Crypto Glass TV</h2><p>Wähle bis zu vier Coins. Die Auswahl erscheint direkt auf deinem Fernseher.</p>$cards
+ <h2>Familiennotizen</h2><p>Auf Android oder iPhone im selben WLAN bearbeiten. Die Nachricht läuft unten am Fernseher durch.</p>
+ <textarea id="familyNote" maxlength="350" rows="3" style="box-sizing:border-box;width:100%;padding:12px;border-radius:12px;font:inherit" placeholder="Wichtige Nachricht für die Familie"></textarea>
+ <button onclick="saveNote()">Familiennotiz anzeigen</button>
  <button onclick="save()">Auf Fernseher anzeigen</button><button onclick="toggle(true)">Leiste einschalten</button><button onclick="toggle(false)">Leiste ausblenden</button><p id="msg"></p>
  <p>Gold 585, Uhrzeit und Waldbronner Wetter bleiben eingeblendet.</p>
  <script>
  const boxes=[...document.querySelectorAll('input[type=checkbox]')];
  boxes.forEach(b=>b.addEventListener('change',()=>{if(boxes.filter(x=>x.checked).length>4){b.checked=false;document.getElementById('msg').textContent='Maximal vier Coins möglich.'}}));
+ async function saveNote(){const v=document.getElementById('familyNote').value.trim();if(!v)return;try{await fetch('/note?text='+encodeURIComponent(v));document.getElementById('msg').textContent='Familiennotiz gespeichert.'}catch(e){document.getElementById('msg').textContent='Verbindung fehlgeschlagen.'}}
  async function toggle(show){try{await fetch("/toggle?show="+(show?1:0));document.getElementById("msg").textContent=show?"Leiste eingeschaltet.":"Leiste ausgeblendet."}catch(e){document.getElementById("msg").textContent="Verbindung fehlgeschlagen."}}
  async function save(){let ids=boxes.filter(x=>x.checked).map(x=>x.value);if(!ids.length){document.getElementById('msg').textContent='Bitte mindestens einen Coin wählen.';return}
  try{await fetch('/set?coins='+encodeURIComponent(ids.join(',')));document.getElementById('msg').textContent='Auswahl an den Fernseher gesendet.'}catch(e){document.getElementById('msg').textContent='Verbindung zum Fernseher fehlgeschlagen.'}}
@@ -155,5 +171,5 @@ class OverlayService: Service() {
  val bytes=body.toByteArray(Charsets.UTF_8);val out=socket.getOutputStream()
  out.write("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray());out.write(bytes);out.flush()
  }}catch(_:Exception){}}
- override fun onDestroy(){running=false;try{ws?.close(1000,"stop");wsClient.dispatcher.executorService.shutdown()}catch(_:Exception){};handler.removeCallbacks(clockTick);try{server?.close()}catch(_:Exception){};try{wm.removeView(panel)}catch(_:Exception){};super.onDestroy()}
+ override fun onDestroy(){running=false;try{ws?.close(1000,"stop");wsClient.dispatcher.executorService.shutdown()}catch(_:Exception){};handler.removeCallbacks(clockTick);try{server?.close()}catch(_:Exception){};try{wm.removeView(panel)}catch(_:Exception){};if(::noteBar.isInitialized){noteBar.animate().cancel();try{wm.removeView(noteBar)}catch(_:Exception){}};super.onDestroy()}
 }
