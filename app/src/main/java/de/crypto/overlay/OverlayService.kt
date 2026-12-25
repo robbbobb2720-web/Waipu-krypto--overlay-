@@ -2,6 +2,7 @@ package de.crypto.overlay
 import android.app.*
 import android.os.*
 import android.graphics.Color
+import android.graphics.BitmapFactory
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.view.*
@@ -24,6 +25,17 @@ class OverlayService: Service() {
  private lateinit var weather:TextView
  private lateinit var prices:LinearLayout
  private var barWidth=0
+ private val logos=java.util.concurrent.ConcurrentHashMap<String,android.graphics.Bitmap>()
+ private val coinTickers=mapOf("bitcoin" to "btc","ripple" to "xrp","ethereum" to "eth","solana" to "sol","chainlink" to "link","dogecoin" to "doge","cardano" to "ada","litecoin" to "ltc","avalanche-2" to "avax")
+ private fun loadLogos(){thread {
+  coinTickers.forEach{(id,ticker)->try{
+   val conn=URL("https://raw.githubusercontent.com/spothq/cryptocurrency-icons/master/128/color/$ticker.png").openConnection()
+   conn.connectTimeout=6000;conn.readTimeout=6000
+   val bmp=conn.getInputStream().use{BitmapFactory.decodeStream(it)}
+   if(bmp!=null){logos[id]=bmp;handler.post{if(running)refreshPrices()}}
+  }catch(_:Exception){}}
+ }}
+
  @Volatile private var running=true
  @Volatile private var coins=listOf("bitcoin","ripple","ethereum")
  private var server:ServerSocket?=null
@@ -39,7 +51,12 @@ class OverlayService: Service() {
  prices.removeAllViews()
  coins.forEach { c-> val price=latest[c] ?: Double.NaN
  val label=if(price.isNaN()) "–" else if(price>=1000) String.format(Locale.GERMANY,"%,.2f",price) else if(price>=1) String.format(Locale.GERMANY,"%.3f",price) else String.format(Locale.GERMANY,"%.5f",price)
- prices.addView(text("${symbols[c] ?: "●"} ${label} €",11f).apply {gravity=Gravity.CENTER;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END},LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,1f)) }
+ val cell=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER}
+ val bmp=logos[c]
+ if(bmp!=null)cell.addView(ImageView(this).apply{setImageBitmap(bmp);scaleType=ImageView.ScaleType.FIT_CENTER},LinearLayout.LayoutParams((17*resources.displayMetrics.density).toInt(),(17*resources.displayMetrics.density).toInt()))
+ else cell.addView(text(symbols[c] ?: "●",13f).apply{setTextColor(when(c){"bitcoin"->0xFFF7931A.toInt();"ethereum"->0xFF8C8CFF.toInt();"solana"->0xFF8B5CF6.toInt();else->0xFF64E0C0.toInt()})})
+ cell.addView(text(" ${label} €",11f).apply{maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END})
+ prices.addView(cell,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,1f)) }
  val age=System.currentTimeMillis()-lastTick
  status.text=if(lastTick==0L)"…" else if(age>15000)"Offline" else "● Live"
  }
@@ -66,6 +83,12 @@ class OverlayService: Service() {
  override fun onBind(intent:android.content.Intent?)=null
  private fun text(value:String,size:Float):TextView=TextView(this).apply {text=value;textSize=size;setTextColor(Color.WHITE);gravity=Gravity.CENTER;setSingleLine(true);setPadding(2,0,2,0)}
  override fun onCreate() {super.onCreate()
+ val notificationManager=getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+ if(Build.VERSION.SDK_INT>=26)notificationManager.createNotificationChannel(NotificationChannel("crypto_overlay","Krypto-Leiste",NotificationManager.IMPORTANCE_LOW))
+ val pending=PendingIntent.getActivity(this,0,android.content.Intent(this,MainActivity::class.java),PendingIntent.FLAG_UPDATE_CURRENT or (if(Build.VERSION.SDK_INT>=23)PendingIntent.FLAG_IMMUTABLE else 0))
+ val notification=Notification.Builder(this,if(Build.VERSION.SDK_INT>=26)"crypto_overlay" else "").setContentTitle("Crypto TV Overlay").setContentText("Krypto-Leiste läuft").setSmallIcon(android.R.drawable.ic_menu_info_details).setContentIntent(pending).build()
+ startForeground(1001,notification)
+ loadLogos()
  wm=getSystemService(WINDOW_SERVICE) as WindowManager
  panel=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(8,2,8,2);background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xBB0D1C30.toInt(),0x9907101C.toInt())).apply {cornerRadius=18f;setStroke(1,0x88FFFFFF.toInt())}}
  prices=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
