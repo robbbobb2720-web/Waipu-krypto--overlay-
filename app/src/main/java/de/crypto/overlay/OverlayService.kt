@@ -31,6 +31,7 @@ class OverlayService: Service() {
  private val latest=java.util.concurrent.ConcurrentHashMap<String,Double>()
  @Volatile private var lastTick=0L
  private lateinit var status:TextView
+ private lateinit var gold:TextView
  private val pairs=mapOf("bitcoin" to "BTC-EUR","ripple" to "XRP-EUR","ethereum" to "ETH-EUR","solana" to "SOL-EUR","chainlink" to "LINK-EUR","dogecoin" to "DOGE-EUR","cardano" to "ADA-EUR","litecoin" to "LTC-EUR","avalanche-2" to "AVAX-EUR")
  private fun refreshPrices() { if(!running)return
  prices.removeAllViews()
@@ -68,8 +69,9 @@ class OverlayService: Service() {
  prices=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
  clock=text("--:--",13f)
  weather=text("Waldbronn …",12f)
+ gold=text("Au 585 – €/g",12f)
  status=text(" · Verbinde…",10f)
- panel.addView(prices);panel.addView(status);panel.addView(text("│",12f));panel.addView(clock);panel.addView(weather)
+ panel.addView(prices);panel.addView(gold);panel.addView(status);panel.addView(text("│",12f));panel.addView(clock);panel.addView(weather)
  val p=WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,PixelFormat.TRANSLUCENT).apply {gravity=Gravity.TOP or Gravity.LEFT;x=12;y=12}
  try {wm.addView(panel,p)} catch(e:Exception){stopSelf();return}
  handler.post(clockTick)
@@ -83,6 +85,15 @@ class OverlayService: Service() {
  selected.forEach {c->val v=json.optJSONObject(c)?.optDouble("eur",Double.NaN) ?: Double.NaN;if(!v.isNaN() && !latest.containsKey(c))latest[c]=v}
  handler.post {if(running)refreshPrices()}
  }catch(_:Exception){handler.post {if(running && prices.childCount==0)prices.addView(text("Kurse nicht verfügbar",12f))}}
+ try {
+ val metal=JSONObject(readUrl("https://api.gold-api.com/price/XAU"))
+ val usdOunce=metal.optDouble("price",Double.NaN)
+ val fx=JSONObject(readUrl("https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR")).getJSONObject("rates").optDouble("EUR",Double.NaN)
+ if(!usdOunce.isNaN() && !fx.isNaN() && usdOunce>0 && fx>0) {
+ val gram585=usdOunce*fx/31.1034768*0.585
+ handler.post {if(running)gold.text=" Au 585 ${String.format(Locale.GERMANY,"%.2f",gram585)} €/g"}
+ } else handler.post {if(running)gold.text=" Au 585 – €/g"}
+ }catch(_:Exception){handler.post{if(running)gold.text=" Au 585 – €/g"}}
  try {val w=JSONObject(readUrl("https://api.open-meteo.com/v1/forecast?latitude=48.93&longitude=8.47&current=temperature_2m,weather_code&timezone=Europe%2FBerlin")).getJSONObject("current")
  val temp=w.optDouble("temperature_2m",Double.NaN);val code=w.optInt("weather_code")
  val ico=when(code){0->"☀";1,2->"⛅";3->"☁";45,48->"🌫";in 51..67->"🌧";in 71..77->"❄";else->"☁"}
