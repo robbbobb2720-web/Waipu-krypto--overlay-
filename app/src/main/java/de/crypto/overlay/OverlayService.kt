@@ -18,6 +18,9 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 
 class OverlayService: Service() {
+ companion object { const val ACTION_TICKER_VISIBILITY="de.crypto.overlay.TICKER_VISIBILITY" }
+ private var tickerReceiver:android.content.BroadcastReceiver?=null
+ private fun updateTickerVisibility(){if(::noteBar.isInitialized)noteBar.visibility=if(overlayVisible && getSharedPreferences("family",MODE_PRIVATE).getBoolean("ticker_enabled",true))View.VISIBLE else View.GONE}
  private val handler=Handler(Looper.getMainLooper())
  private lateinit var wm:WindowManager
  private lateinit var panel:LinearLayout
@@ -110,7 +113,10 @@ class OverlayService: Service() {
  try {wm.addView(panel,p)} catch(e:Exception){stopSelf();return}
  noteBar=text("",12f).apply{setTextColor(Color.WHITE);gravity=Gravity.CENTER_VERTICAL;setBackgroundColor(0xB5112238.toInt())}
  noteParams=WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT,(25*resources.displayMetrics.density).toInt(),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,PixelFormat.TRANSLUCENT).apply{gravity=Gravity.BOTTOM or Gravity.LEFT;x=0;y=0}
- try{wm.addView(noteBar,noteParams);updateNote()}catch(_:Exception){}
+ try{wm.addView(noteBar,noteParams);updateNote();updateTickerVisibility()}catch(_:Exception){}
+ tickerReceiver=object:android.content.BroadcastReceiver(){override fun onReceive(context:android.content.Context,intent:android.content.Intent){updateTickerVisibility()}}
+ if(Build.VERSION.SDK_INT>=33)registerReceiver(tickerReceiver,android.content.IntentFilter(ACTION_TICKER_VISIBILITY),android.content.Context.RECEIVER_NOT_EXPORTED)
+ else registerReceiver(tickerReceiver,android.content.IntentFilter(ACTION_TICKER_VISIBILITY))
 
  thread { while(running) { try {
  val tvCode=getSharedPreferences("family",MODE_PRIVATE).getString("tv_code","").orEmpty()
@@ -153,7 +159,7 @@ class OverlayService: Service() {
  socket.soTimeout=5000;val reader=socket.getInputStream().bufferedReader();val first=reader.readLine()?:return
  while(true){val line=reader.readLine()?:return;if(line.isEmpty())break}
  val path=first.split(" ").getOrNull(1)?:"/"
- if(path.startsWith("/toggle?")) { val show=path.substringAfter("show=").substringBefore("&")=="1";overlayVisible=show;handler.post {if(running)panel.visibility=if(show)View.VISIBLE else View.GONE;if(::noteBar.isInitialized)noteBar.visibility=if(show)View.VISIBLE else View.GONE} }
+ if(path.startsWith("/toggle?")) { val show=path.substringAfter("show=").substringBefore("&")=="1";overlayVisible=show;handler.post {if(running)panel.visibility=if(show)View.VISIBLE else View.GONE;updateTickerVisibility()} }
  if(path.startsWith("/set?")){val raw=URLDecoder.decode(path.substringAfter("coins=","").substringBefore("&"),"UTF-8")
  val allowed=symbols.keys;val selected=raw.split(",").filter{it in allowed}.distinct().take(4);if(selected.isNotEmpty()){coins=selected;handler.post{refreshPrices()}}}
  if(path.startsWith("/tvcode?")){val code=URLDecoder.decode(path.substringAfter("code=","").substringBefore("&"),"UTF-8").trim().take(100);if(code.isNotBlank())getSharedPreferences("family",MODE_PRIVATE).edit().putString("tv_code",code).apply()}
@@ -181,5 +187,5 @@ class OverlayService: Service() {
  val bytes=body.toByteArray(Charsets.UTF_8);val out=socket.getOutputStream()
  out.write("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray());out.write(bytes);out.flush()
  }}catch(_:Exception){}}
- override fun onDestroy(){running=false;try{ws?.close(1000,"stop");wsClient.dispatcher.executorService.shutdown()}catch(_:Exception){};handler.removeCallbacks(clockTick);try{server?.close()}catch(_:Exception){};try{wm.removeView(panel)}catch(_:Exception){};if(::noteBar.isInitialized){noteBar.animate().cancel();try{wm.removeView(noteBar)}catch(_:Exception){}};super.onDestroy()}
+ override fun onDestroy(){running=false;try{tickerReceiver?.let{unregisterReceiver(it)}}catch(_:Exception){};try{ws?.close(1000,"stop");wsClient.dispatcher.executorService.shutdown()}catch(_:Exception){};handler.removeCallbacks(clockTick);try{server?.close()}catch(_:Exception){};try{wm.removeView(panel)}catch(_:Exception){};if(::noteBar.isInitialized){noteBar.animate().cancel();try{wm.removeView(noteBar)}catch(_:Exception){}};super.onDestroy()}
 }
