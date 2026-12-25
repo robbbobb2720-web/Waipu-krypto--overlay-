@@ -108,8 +108,8 @@ class OverlayService: Service() {
  panel.addView(prices,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,5f));panel.addView(gold,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,1.7f));panel.addView(status,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,1.2f));panel.addView(clock,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,0.8f));panel.addView(weather,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,1.5f))
  val p=WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT,(32*resources.displayMetrics.density).toInt(),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,PixelFormat.TRANSLUCENT).apply {gravity=Gravity.TOP or Gravity.LEFT;x=0;y=0}
  try {wm.addView(panel,p)} catch(e:Exception){stopSelf();return}
- noteBar=text("",15f).apply{setTextColor(Color.WHITE);gravity=Gravity.CENTER_VERTICAL;setBackgroundColor(0xB5112238.toInt())}
- noteParams=WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT,(38*resources.displayMetrics.density).toInt(),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,PixelFormat.TRANSLUCENT).apply{gravity=Gravity.BOTTOM or Gravity.LEFT;x=0;y=0}
+ noteBar=text("",12f).apply{setTextColor(Color.WHITE);gravity=Gravity.CENTER_VERTICAL;setBackgroundColor(0xB5112238.toInt())}
+ noteParams=WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT,(25*resources.displayMetrics.density).toInt(),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,PixelFormat.TRANSLUCENT).apply{gravity=Gravity.BOTTOM or Gravity.LEFT;x=0;y=0}
  try{wm.addView(noteBar,noteParams);updateNote()}catch(_:Exception){}
 
  thread { while(running) { try {
