@@ -76,7 +76,7 @@ class MainActivity: Activity() {
        if(status!=200) "Cloud-Fehler HTTP $status. TV-Code prüfen."
        else {
         val json=org.json.JSONObject(conn.inputStream.bufferedReader().use{it.readText()})
-        val msg=json.optString("message","").trim().take(350)
+        val msg=json.optString("message","").trim().take(12000)
         if(msg.isBlank()) "Cloud verbunden, aber keine Nachricht gespeichert."
         else {
          prefs.edit().putString("note",msg).apply()
