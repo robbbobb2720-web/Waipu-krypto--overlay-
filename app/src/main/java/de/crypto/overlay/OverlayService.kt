@@ -11,6 +11,10 @@ import java.net.*
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.concurrent.thread
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 
 class OverlayService: Service() {
  private val handler=Handler(Looper.getMainLooper())
@@ -22,6 +26,38 @@ class OverlayService: Service() {
  @Volatile private var running=true
  @Volatile private var coins=listOf("bitcoin","ripple","ethereum")
  private var server:ServerSocket?=null
+ private val wsClient=OkHttpClient()
+ private var ws:WebSocket?=null
+ private val latest=java.util.concurrent.ConcurrentHashMap<String,Double>()
+ @Volatile private var lastTick=0L
+ private lateinit var status:TextView
+ private val pairs=mapOf("bitcoin" to "BTC-EUR","ripple" to "XRP-EUR","ethereum" to "ETH-EUR","solana" to "SOL-EUR","chainlink" to "LINK-EUR","dogecoin" to "DOGE-EUR","cardano" to "ADA-EUR","litecoin" to "LTC-EUR","avalanche-2" to "AVAX-EUR")
+ private fun refreshPrices() { if(!running)return
+ prices.removeAllViews()
+ coins.forEach { c-> val price=latest[c] ?: Double.NaN
+ val label=if(price.isNaN()) "–" else if(price>=1000) String.format(Locale.GERMANY,"%,.2f",price) else if(price>=1) String.format(Locale.GERMANY,"%.3f",price) else String.format(Locale.GERMANY,"%.5f",price)
+ prices.addView(text("${symbols[c] ?: "●"} ${label} €",13f)) }
+ val age=System.currentTimeMillis()-lastTick
+ status.text=if(lastTick==0L)" · Verbinde…" else if(age>15000)" · Kurs veraltet" else " · Live"
+ }
+ private fun connectLive() {
+ val request=Request.Builder().url("wss://ws-feed.exchange.coinbase.com").build()
+ ws=wsClient.newWebSocket(request,object:WebSocketListener(){
+ override fun onOpen(webSocket:WebSocket,response:okhttp3.Response) {
+ val products=org.json.JSONArray();pairs.values.forEach {products.put(it)}
+ webSocket.send(JSONObject().put("type","subscribe").put("product_ids",products).put("channels",org.json.JSONArray().put("ticker")).toString())
+ }
+ override fun onMessage(webSocket:WebSocket,text:String) {try {
+ val j=JSONObject(text);if(j.optString("type")!="ticker")return
+ val id=pairs.entries.firstOrNull{it.value==j.optString("product_id")}?.key?:return
+ val price=j.optString("price").toDoubleOrNull()?:return
+ latest[id]=price;lastTick=System.currentTimeMillis()
+ handler.post{refreshPrices()}
+ }catch(_:Exception){}}
+ override fun onFailure(webSocket:WebSocket,t:Throwable,response:okhttp3.Response?) {if(running)handler.postDelayed({if(running)connectLive()},5000)}
+ override fun onClosed(webSocket:WebSocket,code:Int,reason:String){if(running)handler.postDelayed({if(running)connectLive()},5000)}
+ })
+ }
  private val symbols=mapOf("bitcoin" to "₿","ripple" to "✕","ethereum" to "◆","solana" to "◎","chainlink" to "⬡","dogecoin" to "Ð","cardano" to "₳","litecoin" to "Ł","avalanche-2" to "▲")
  private val clockTick=object:Runnable { override fun run() { if(!running)return; clock.text=SimpleDateFormat("HH:mm",Locale.GERMANY).apply {timeZone=TimeZone.getTimeZone("Europe/Berlin")}.format(Date());handler.postDelayed(this,15000) } }
  override fun onBind(intent:android.content.Intent?)=null
@@ -32,20 +68,20 @@ class OverlayService: Service() {
  prices=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
  clock=text("--:--",13f)
  weather=text("Waldbronn …",12f)
- panel.addView(prices);panel.addView(text("│",12f));panel.addView(clock);panel.addView(weather)
+ status=text(" · Verbinde…",10f)
+ panel.addView(prices);panel.addView(status);panel.addView(text("│",12f));panel.addView(clock);panel.addView(weather)
  val p=WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,PixelFormat.TRANSLUCENT).apply {gravity=Gravity.TOP or Gravity.LEFT;x=12;y=12}
  try {wm.addView(panel,p)} catch(e:Exception){stopSelf();return}
  handler.post(clockTick)
+ connectLive()
+ handler.post(object:Runnable {override fun run(){if(running){refreshPrices();handler.postDelayed(this,1000)}}})
  thread {while(running) {try {
  val ids=coins.joinToString(",")
  val url="https://api.coingecko.com/api/v3/simple/price?ids=$ids&vs_currencies=eur"
  val json=JSONObject(readUrl(url))
  val selected=coins
- handler.post {if(running){prices.removeAllViews();selected.forEach {c->
- val price=json.optJSONObject(c)?.optDouble("eur",Double.NaN) ?: Double.NaN
- val label=if(price.isNaN()) "–" else if(price>=1000) String.format(Locale.GERMANY,"%,.0f",price) else if(price>=1) String.format(Locale.GERMANY,"%.2f",price) else String.format(Locale.GERMANY,"%.4f",price)
- prices.addView(text("${symbols[c] ?: "●"}  ${label} €",13f))
- }}}
+ selected.forEach {c->val v=json.optJSONObject(c)?.optDouble("eur",Double.NaN) ?: Double.NaN;if(!v.isNaN() && !latest.containsKey(c))latest[c]=v}
+ handler.post {if(running)refreshPrices()}
  }catch(_:Exception){handler.post {if(running && prices.childCount==0)prices.addView(text("Kurse nicht verfügbar",12f))}}
  try {val w=JSONObject(readUrl("https://api.open-meteo.com/v1/forecast?latitude=48.93&longitude=8.47&current=temperature_2m,weather_code&timezone=Europe%2FBerlin")).getJSONObject("current")
  val temp=w.optDouble("temperature_2m",Double.NaN);val code=w.optInt("weather_code")
@@ -62,10 +98,10 @@ class OverlayService: Service() {
  while(true){val line=reader.readLine()?:return;if(line.isEmpty())break}
  val path=first.split(" ").getOrNull(1)?:"/"
  if(path.startsWith("/set?")){val raw=URLDecoder.decode(path.substringAfter("coins=","").substringBefore("&"),"UTF-8")
- val allowed=symbols.keys;val selected=raw.split(",").filter{it in allowed}.distinct().take(4);if(selected.isNotEmpty())coins=selected}
+ val allowed=symbols.keys;val selected=raw.split(",").filter{it in allowed}.distinct().take(4);if(selected.isNotEmpty()){coins=selected;handler.post{refreshPrices()}}}
  val body="<html><meta name='viewport' content='width=device-width,initial-scale=1'><body style='font-family:sans-serif;background:#101927;color:white;padding:25px'><h2>Crypto Glass TV</h2><p>Uhrzeit: Europe/Berlin · Wetter: 76337 Waldbronn</p><form action='/set'><input name='coins' value='${coins.joinToString(",")}' style='padding:12px;width:95%'><p>bitcoin, ripple, ethereum, solana, chainlink, dogecoin, cardano, litecoin, avalanche-2 (max. 4)</p><button style='padding:12px'>Speichern</button></form></body></html>"
  val bytes=body.toByteArray(Charsets.UTF_8);val out=socket.getOutputStream()
  out.write("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray());out.write(bytes);out.flush()
  }}catch(_:Exception){}}
- override fun onDestroy(){running=false;handler.removeCallbacks(clockTick);try{server?.close()}catch(_:Exception){};try{wm.removeView(panel)}catch(_:Exception){};super.onDestroy()}
+ override fun onDestroy(){running=false;try{ws?.close(1000,"stop");wsClient.dispatcher.executorService.shutdown()}catch(_:Exception){};handler.removeCallbacks(clockTick);try{server?.close()}catch(_:Exception){};try{wm.removeView(panel)}catch(_:Exception){};super.onDestroy()}
 }
