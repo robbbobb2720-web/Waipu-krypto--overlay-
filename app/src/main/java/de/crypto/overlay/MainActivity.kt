@@ -20,22 +20,45 @@ class MainActivity: Activity() {
   } })
   l.addView(Button(this).apply { text="Anzeige stoppen"; setOnClickListener { stopService(Intent(this@MainActivity,OverlayService::class.java)) } })
   l.addView(TextView(this).apply { text="TV-Zugangscode für Familiennotizen"; textSize=18f; setPadding(0,20,0,8) })
-  val codeInput=EditText(this).apply {
-   hint="TV-Code hier eingeben"
-   inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-   setSingleLine(true)
-  }
-  l.addView(codeInput)
-  l.addView(Button(this).apply { text="TV-Code speichern"; setOnClickListener {
-   val code=codeInput.text.toString().trim()
-   if(code.isBlank()) Toast.makeText(this@MainActivity,"Bitte TV-Code eingeben",Toast.LENGTH_SHORT).show()
-   else {
-    prefs.edit().putString("tv_code",code).apply()
-    Toast.makeText(this@MainActivity,"TV-Code gespeichert",Toast.LENGTH_SHORT).show()
-    codeInput.text.clear()
-    if(Settings.canDrawOverlays(this@MainActivity)) startService(Intent(this@MainActivity,OverlayService::class.java))
+  l.addView(Button(this).apply {
+   text="TV-Code eingeben / ändern"
+   isFocusable=true
+   setOnClickListener {
+    val input=EditText(this@MainActivity).apply {
+     hint="TV-Code"
+     setSingleLine(true)
+     inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+     setText(prefs.getString("tv_code","").orEmpty())
+     selectAll()
+     isFocusableInTouchMode=true
+    }
+    val dialog=AlertDialog.Builder(this@MainActivity)
+     .setTitle("TV-Zugangscode")
+     .setMessage("Code mit der Fernbedienung eingeben")
+     .setView(input)
+     .setNegativeButton("Abbrechen",null)
+     .setPositiveButton("Speichern"){_,_->
+      val code=input.text.toString().trim()
+      if(code.isBlank()) Toast.makeText(this@MainActivity,"Bitte TV-Code eingeben",Toast.LENGTH_SHORT).show()
+      else {
+       prefs.edit().putString("tv_code",code).apply()
+       Toast.makeText(this@MainActivity,"TV-Code gespeichert",Toast.LENGTH_SHORT).show()
+       if(Settings.canDrawOverlays(this@MainActivity))startService(Intent(this@MainActivity,OverlayService::class.java))
+      }
+     }.create()
+    dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+    dialog.setOnShowListener {
+     input.requestFocus()
+     input.post {
+      (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+       .showSoftInput(input,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+     }
+    }
+    dialog.show()
+    input.requestFocus()
+    dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
    }
-  } })
+  })
   val tickerSwitch=Switch(this).apply {
    text="Familiennotizen unten anzeigen"
    textSize=17f
