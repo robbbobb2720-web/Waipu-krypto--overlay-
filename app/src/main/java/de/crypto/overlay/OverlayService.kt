@@ -23,6 +23,7 @@ class OverlayService: Service() {
  private lateinit var clock:TextView
  private lateinit var weather:TextView
  private lateinit var prices:LinearLayout
+ private var barWidth=0
  @Volatile private var running=true
  @Volatile private var coins=listOf("bitcoin","ripple","ethereum")
  private var server:ServerSocket?=null
@@ -37,9 +38,9 @@ class OverlayService: Service() {
  prices.removeAllViews()
  coins.forEach { c-> val price=latest[c] ?: Double.NaN
  val label=if(price.isNaN()) "–" else if(price>=1000) String.format(Locale.GERMANY,"%,.2f",price) else if(price>=1) String.format(Locale.GERMANY,"%.3f",price) else String.format(Locale.GERMANY,"%.5f",price)
- prices.addView(text("${symbols[c] ?: "●"} ${label} €",13f)) }
+ prices.addView(text("${symbols[c] ?: "●"} ${label} €",11f).apply {gravity=Gravity.CENTER;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END},LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,1f)) }
  val age=System.currentTimeMillis()-lastTick
- status.text=if(lastTick==0L)" · Verbinde…" else if(age>15000)" · Kurs veraltet" else " · Live"
+ status.text=if(lastTick==0L)"…" else if(age>15000)"Offline" else "● Live"
  }
  private fun connectLive() {
  val request=Request.Builder().url("wss://ws-feed.exchange.coinbase.com").build()
@@ -62,17 +63,17 @@ class OverlayService: Service() {
  private val symbols=mapOf("bitcoin" to "₿","ripple" to "✕","ethereum" to "◆","solana" to "◎","chainlink" to "⬡","dogecoin" to "Ð","cardano" to "₳","litecoin" to "Ł","avalanche-2" to "▲")
  private val clockTick=object:Runnable { override fun run() { if(!running)return; clock.text=SimpleDateFormat("HH:mm",Locale.GERMANY).apply {timeZone=TimeZone.getTimeZone("Europe/Berlin")}.format(Date());handler.postDelayed(this,15000) } }
  override fun onBind(intent:android.content.Intent?)=null
- private fun text(value:String,size:Float):TextView=TextView(this).apply {text=value;textSize=size;setTextColor(Color.WHITE);gravity=Gravity.CENTER_VERTICAL;setPadding(7,4,7,4)}
+ private fun text(value:String,size:Float):TextView=TextView(this).apply {text=value;textSize=size;setTextColor(Color.WHITE);gravity=Gravity.CENTER;setSingleLine(true);setPadding(2,0,2,0)}
  override fun onCreate() {super.onCreate()
  wm=getSystemService(WINDOW_SERVICE) as WindowManager
- panel=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(12,5,12,5);background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0x550D1C30,0x3307101C)).apply {cornerRadius=26f;setStroke(1,0x66FFFFFF)}}
+ panel=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(8,2,8,2);background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xBB0D1C30.toInt(),0x9907101C.toInt())).apply {cornerRadius=18f;setStroke(1,0x88FFFFFF.toInt())}}
  prices=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
- clock=text("--:--",13f)
- weather=text("Waldbronn …",12f)
- gold=text("Au 585 – €/g",12f)
- status=text(" · Verbinde…",10f)
- panel.addView(prices);panel.addView(gold);panel.addView(status);panel.addView(text("│",12f));panel.addView(clock);panel.addView(weather)
- val p=WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,PixelFormat.TRANSLUCENT).apply {gravity=Gravity.TOP or Gravity.LEFT;x=12;y=12}
+ clock=text("--:--",12f)
+ weather=text("Waldbronn …",11f)
+ gold=text("585 – €/g",11f)
+ status=text("…",10f)
+ panel.addView(prices,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,5f));panel.addView(gold,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,1.7f));panel.addView(status,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,1.2f));panel.addView(clock,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,0.8f));panel.addView(weather,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,1.5f))
+ val p=WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT,(32*resources.displayMetrics.density).toInt(),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,PixelFormat.TRANSLUCENT).apply {gravity=Gravity.TOP or Gravity.LEFT;x=0;y=0}
  try {wm.addView(panel,p)} catch(e:Exception){stopSelf();return}
  handler.post(clockTick)
  connectLive()
@@ -91,13 +92,13 @@ class OverlayService: Service() {
  val fx=JSONObject(readUrl("https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR")).getJSONObject("rates").optDouble("EUR",Double.NaN)
  if(!usdOunce.isNaN() && !fx.isNaN() && usdOunce>0 && fx>0) {
  val gram585=usdOunce*fx/31.1034768*0.585
- handler.post {if(running)gold.text=" Au 585 ${String.format(Locale.GERMANY,"%.2f",gram585)} €/g"}
+ handler.post {if(running)gold.text="585 ${String.format(Locale.GERMANY,"%.2f",gram585)} €/g"}
  } else handler.post {if(running)gold.text=" Au 585 – €/g"}
  }catch(_:Exception){handler.post{if(running)gold.text=" Au 585 – €/g"}}
  try {val w=JSONObject(readUrl("https://api.open-meteo.com/v1/forecast?latitude=48.93&longitude=8.47&current=temperature_2m,weather_code&timezone=Europe%2FBerlin")).getJSONObject("current")
  val temp=w.optDouble("temperature_2m",Double.NaN);val code=w.optInt("weather_code")
  val ico=when(code){0->"☀";1,2->"⛅";3->"☁";45,48->"🌫";in 51..67->"🌧";in 71..77->"❄";else->"☁"}
- handler.post {if(running)weather.text=if(temp.isNaN())"Waldbronn –" else " $ico ${String.format(Locale.GERMANY,"%.0f",temp)}° Waldbronn"}
+ handler.post {if(running)weather.text=if(temp.isNaN())"Waldbronn –" else "$ico ${String.format(Locale.GERMANY,"%.0f",temp)}° Waldbronn"}
  }catch(_:Exception){handler.post {if(running)weather.text=" Waldbronn –"}}
  try {Thread.sleep(60000)}catch(_:InterruptedException){}
  }}
