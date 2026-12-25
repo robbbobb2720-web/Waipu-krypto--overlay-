@@ -44,6 +44,8 @@ class OverlayService: Service() {
  private var ws:WebSocket?=null
  private val latest=java.util.concurrent.ConcurrentHashMap<String,Double>()
  @Volatile private var lastTick=0L
+ @Volatile private var lastHeartbeat=0L
+ private val lastCoinTick=java.util.concurrent.ConcurrentHashMap<String,Long>()
  private lateinit var status:TextView
  private lateinit var gold:TextView
  private val pairs=mapOf("bitcoin" to "BTC-EUR","ripple" to "XRP-EUR","ethereum" to "ETH-EUR","solana" to "SOL-EUR","chainlink" to "LINK-EUR","dogecoin" to "DOGE-EUR","cardano" to "ADA-EUR","litecoin" to "LTC-EUR","avalanche-2" to "AVAX-EUR")
@@ -58,20 +60,20 @@ class OverlayService: Service() {
  cell.addView(text(" ${label} €",11f).apply{maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END})
  prices.addView(cell,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,1f)) }
  val age=System.currentTimeMillis()-lastTick
- status.text=if(lastTick==0L)"…" else if(age>15000)"Offline" else "● Live"
+ status.text=if(lastTick==0L)"…" else if(age>20000)"● Verzögert" else "● Live"
  }
  private fun connectLive() {
  val request=Request.Builder().url("wss://ws-feed.exchange.coinbase.com").build()
  ws=wsClient.newWebSocket(request,object:WebSocketListener(){
  override fun onOpen(webSocket:WebSocket,response:okhttp3.Response) {
  val products=org.json.JSONArray();pairs.values.forEach {products.put(it)}
- webSocket.send(JSONObject().put("type","subscribe").put("product_ids",products).put("channels",org.json.JSONArray().put("ticker")).toString())
+ webSocket.send(JSONObject().put("type","subscribe").put("product_ids",products).put("channels",org.json.JSONArray().put("ticker").put("heartbeat")).toString())
  }
  override fun onMessage(webSocket:WebSocket,text:String) {try {
- val j=JSONObject(text);if(j.optString("type")!="ticker")return
+ val j=JSONObject(text);if(j.optString("type")=="heartbeat"){lastHeartbeat=System.currentTimeMillis();return};if(j.optString("type")!="ticker")return
  val id=pairs.entries.firstOrNull{it.value==j.optString("product_id")}?.key?:return
  val price=j.optString("price").toDoubleOrNull()?:return
- latest[id]=price;lastTick=System.currentTimeMillis()
+ latest[id]=price;lastTick=System.currentTimeMillis();lastCoinTick[id]=lastTick
  handler.post{refreshPrices()}
  }catch(_:Exception){}}
  override fun onFailure(webSocket:WebSocket,t:Throwable,response:okhttp3.Response?) {if(running)handler.postDelayed({if(running)connectLive()},5000)}
@@ -101,13 +103,13 @@ class OverlayService: Service() {
  try {wm.addView(panel,p)} catch(e:Exception){stopSelf();return}
  handler.post(clockTick)
  connectLive()
- handler.post(object:Runnable {override fun run(){if(running){refreshPrices();handler.postDelayed(this,1000)}}})
+ handler.post(object:Runnable {override fun run(){if(running){refreshPrices();if(lastHeartbeat>0L && System.currentTimeMillis()-lastHeartbeat>20000L){lastHeartbeat=0L;try{ws?.cancel()}catch(_:Exception){};connectLive()};handler.postDelayed(this,1000)}}})
  thread {while(running) {try {
  val ids=coins.joinToString(",")
  val url="https://api.coingecko.com/api/v3/simple/price?ids=$ids&vs_currencies=eur"
  val json=JSONObject(readUrl(url))
  val selected=coins
- selected.forEach {c->val v=json.optJSONObject(c)?.optDouble("eur",Double.NaN) ?: Double.NaN;if(!v.isNaN() && !latest.containsKey(c))latest[c]=v}
+ selected.forEach {c->val v=json.optJSONObject(c)?.optDouble("eur",Double.NaN) ?: Double.NaN;if(!v.isNaN() && (System.currentTimeMillis()-(lastCoinTick[c]?:0L)>30000L))latest[c]=v}
  handler.post {if(running)refreshPrices()}
  }catch(_:Exception){handler.post {if(running && prices.childCount==0)prices.addView(text("Kurse nicht verfügbar",12f))}}
  try {
