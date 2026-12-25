@@ -112,6 +112,11 @@ class OverlayService: Service() {
  noteParams=WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT,(38*resources.displayMetrics.density).toInt(),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,PixelFormat.TRANSLUCENT).apply{gravity=Gravity.BOTTOM or Gravity.LEFT;x=0;y=0}
  try{wm.addView(noteBar,noteParams);updateNote()}catch(_:Exception){}
 
+ thread { while(running) { try {
+ val remote=JSONObject(readUrl("https://zkjgrspqdrcbxtkoidmd.supabase.co/functions/v1/waipu-family?action=read&code=tirFN_AMDCS07CSIdSpg"))
+ val msg=remote.optString("message","").trim().take(350)
+ if(msg.isNotBlank() && msg!=familyNote){familyNote=msg;getSharedPreferences("family",MODE_PRIVATE).edit().putString("note",msg).apply();handler.post{if(running)updateNote()}}
+ }catch(_:Exception){};try{Thread.sleep(10000)}catch(_:InterruptedException){} } }
  handler.post(clockTick)
  connectLive()
  handler.post(object:Runnable {override fun run(){if(running){refreshPrices();if(lastHeartbeat>0L && System.currentTimeMillis()-lastHeartbeat>20000L){lastHeartbeat=0L;try{ws?.cancel()}catch(_:Exception){};connectLive()};handler.postDelayed(this,1000)}}})
